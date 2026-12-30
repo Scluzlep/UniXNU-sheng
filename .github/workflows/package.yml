@@ -260,8 +260,10 @@ jobs:
           INPUT_SEED: ${{ inputs.unique_chip_id }}
           SECRET_SEED: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
           INPUT_DATA_GIB: ${{ inputs.data_size_gib }}
+          LAB_USER: ${{ vars.UNIXNU_LAB_USER }}
         run: |
           SEED="${INPUT_SEED:-${SECRET_SEED:-00000001}}"
+          LAB_USER="${LAB_USER:-unixnu}"
           if ! [[ "$SEED" =~ ^[0-9a-fA-F]{8}$ ]]; then
             echo "unique_chip_id / UNIXNU_UNIQUE_CHIP_ID must be 8 hex digits, got '$SEED'" >&2
             exit 1
@@ -273,12 +275,14 @@ jobs:
           if [ -z "$INPUT_SEED" ] && [ -z "$SECRET_SEED" ]; then
             echo "::notice::Using public default platform seed 00000001 (fresh Data init uses aks-data-identity=2; normal boots default to aks-data-identity=1)."
           fi
-          python3 - "$SEED" <<'PY'
+          python3 - "$SEED" "$LAB_USER" <<'PY'
           import hashlib, os, sys
           seed = sys.argv[1].lower()
+          lab_user = sys.argv[2]
+          key_input = seed if lab_user == 'unixnu' else f'{seed}:{lab_user}'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('seed=' + seed + '\n')
-              out.write('key=data-seed-v3-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+              out.write('key=data-seed-v3-' + hashlib.sha256(key_input.encode()).hexdigest()[:16] + '\n')
           PY
 
       - uses: actions/cache@v4
@@ -328,6 +332,7 @@ jobs:
         working-directory: device
         env:
           UNIXNU_UNIQUE_CHIP_ID: ${{ steps.seed-key.outputs.seed }}
+          UNIXNU_LAB_USER: ${{ vars.UNIXNU_LAB_USER }}
           UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_DATA_GIB: ${{ inputs.data_size_gib }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -337,9 +342,10 @@ jobs:
           RAM_TARGET: ${{ inputs.ram }}
           USES_SEED: ${{ steps.refs.outputs.uses_seed }}
         run: |
+          export UNIXNU_LAB_USER="${UNIXNU_LAB_USER:-unixnu}"
           if [ -z "$UNIXNU_LAB_PASSWORD" ]; then
             export UNIXNU_LAB_PASSWORD="password"
-            echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user 'unixnu'. Change it after first login!"
+            echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user '$UNIXNU_LAB_USER'. Change it after first login!"
           fi
           args=(
             --os "$OS_PROFILE"
